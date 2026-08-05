@@ -12,6 +12,7 @@ const baseSuppliers = {
 const commonGroups = ["BRAKE DISC", "BRAKE PADS", "WHEEL BEARING/HUB", "AXLE BUSH", "WINDOW REGULATOR", "WIPER MOTOR", "EUROPEAN OIL FILTER", "EUROPEAN AIR FILTER"];
 const commonBrands = ["BLUEPRINT", "BOSCH", "FEBI", "GATES", "NGK", "SACHS", "VALEO", "METZGER"];
 const PAGE_SIZE = 30;
+const MAX_SUGGESTIONS = 8;
 
 const readStored = (key, fallback) => {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
@@ -44,8 +45,11 @@ function App() {
   const [supplierForm, setSupplierForm] = useState({ code: "", name: "" });
   const [recordForm, setRecordForm] = useState({ supplier: "", group: "", brand: "", partNumbers: "" });
   const [managerMessage, setManagerMessage] = useState("");
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [highlightIndex, setHighlightIndex] = useState(-1);
   const deferredQuery = useDeferredValue(query.trim().toUpperCase());
   const resultsRef = useRef(null);
+  const searchWrapRef = useRef(null);
 
   const supplierMap = useMemo(() => ({ ...baseSuppliers, ...Object.fromEntries(customSuppliers.map((item) => [item.code, item.name])) }), [customSuppliers]);
   const allCatalogue = useMemo(() => {
@@ -62,6 +66,14 @@ function App() {
   const groups = useMemo(() => [...new Set(allCatalogue.map((item) => item.group))].sort(), [allCatalogue]);
   const brands = useMemo(() => [...new Set(allCatalogue.map((item) => item.brand))].filter((item) => item !== "NOT SPECIFIED").sort(), [allCatalogue]);
 
+  const suggestions = useMemo(() => {
+    const trimmed = query.trim().toUpperCase();
+    if (!trimmed) return [];
+    const groupMatches = groups.filter((item) => item.startsWith(trimmed)).map((item) => ({ type: "Product group", value: item }));
+    const brandMatches = brands.filter((item) => item.startsWith(trimmed)).map((item) => ({ type: "Brand", value: item }));
+    return [...groupMatches, ...brandMatches].slice(0, MAX_SUGGESTIONS);
+  }, [query, groups, brands]);
+
   const results = useMemo(() => allCatalogue.filter((item) => {
     if (group && item.group !== group) return false;
     if (brand && item.brand !== brand) return false;
@@ -71,12 +83,48 @@ function App() {
   }), [allCatalogue, brand, deferredQuery, group, supplierMap]);
 
   useEffect(() => setPage(1), [brand, deferredQuery, group]);
+  useEffect(() => setHighlightIndex(-1), [suggestions]);
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(event.target)) setSuggestionsOpen(false);
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
   const pages = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
   const visibleRows = results.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const chooseGroup = (value) => { setGroup(value); resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); };
   const chooseBrand = (value) => { setBrand(value); resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); };
-  const clear = () => { setQuery(""); setGroup(""); setBrand(""); setPage(1); };
+  const clear = () => { setQuery(""); setGroup(""); setBrand(""); setPage(1); setSuggestionsOpen(false); };
+
+  const selectSuggestion = (value) => {
+    setQuery(value);
+    setSuggestionsOpen(false);
+    setHighlightIndex(-1);
+    resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const handleSearchKeyDown = (event) => {
+    if (!suggestionsOpen || !suggestions.length) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setHighlightIndex((index) => (index + 1) % suggestions.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setHighlightIndex((index) => (index - 1 + suggestions.length) % suggestions.length);
+    } else if (event.key === "Enter") {
+      if (highlightIndex >= 0) {
+        event.preventDefault();
+        selectSuggestion(suggestions[highlightIndex].value);
+      } else {
+        setSuggestionsOpen(false);
+      }
+    } else if (event.key === "Escape") {
+      setSuggestionsOpen(false);
+    }
+  };
 
   const addSupplier = (event) => {
     event.preventDefault();
@@ -113,7 +161,41 @@ function App() {
 
       <section className="lookup" aria-label="Catalogue filters">
         <div className="search-row">
-          <label className="search-box"><span className="sr-only">Search catalogue</span><Icon name="search" size={22}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search product group, brand or part number"/></label>
+          <div className="search-combo" ref={searchWrapRef}>
+            <label className="search-box">
+              <span className="sr-only">Search catalogue</span>
+              <Icon name="search" size={22}/>
+              <input
+                value={query}
+                onChange={(event) => { setQuery(event.target.value); setSuggestionsOpen(true); }}
+                onFocus={() => setSuggestionsOpen(true)}
+                onKeyDown={handleSearchKeyDown}
+                placeholder="Search product group, brand or part number"
+                role="combobox"
+                aria-expanded={suggestionsOpen && suggestions.length > 0}
+                aria-controls="search-suggestions"
+                aria-autocomplete="list"
+                autoComplete="off"
+              />
+            </label>
+            {suggestionsOpen && suggestions.length > 0 && (
+              <ul className="search-suggestions" id="search-suggestions" role="listbox">
+                {suggestions.map((item, index) => (
+                  <li
+                    key={`${item.type}-${item.value}`}
+                    role="option"
+                    aria-selected={index === highlightIndex}
+                    className={`suggestion-item ${index === highlightIndex ? "highlighted" : ""}`}
+                    onMouseDown={(event) => { event.preventDefault(); selectSuggestion(item.value); }}
+                    onMouseEnter={() => setHighlightIndex(index)}
+                  >
+                    <span className="suggestion-value">{item.value}</span>
+                    <span className="suggestion-type">{item.type}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
           <label className="select-field"><span>Product group</span><select value={group} onChange={(e) => setGroup(e.target.value)}><option value="">All product groups</option>{groups.map((item) => <option key={item}>{item}</option>)}</select></label>
           <label className="select-field"><span>Brand</span><select value={brand} onChange={(e) => setBrand(e.target.value)}><option value="">All brands</option>{brands.map((item) => <option key={item}>{item}</option>)}</select></label>
           <button className="primary-button" onClick={() => resultsRef.current?.scrollIntoView({ behavior: "smooth" })}><Icon name="search"/>Search</button><button className="clear-button" onClick={clear}><Icon name="reset"/>Clear</button>
