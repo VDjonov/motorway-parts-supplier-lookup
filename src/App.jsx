@@ -81,9 +81,15 @@ function App() {
   const suggestions = useMemo(() => {
     const trimmed = query.trim().toUpperCase();
     if (!trimmed) return [];
-    const groupMatches = groups.filter((item) => item.startsWith(trimmed)).map((item) => ({ type: "Product group", value: item }));
-    const brandMatches = brands.filter((item) => item.startsWith(trimmed)).map((item) => ({ type: "Brand", value: item }));
-    return [...groupMatches, ...brandMatches].slice(0, MAX_SUGGESTIONS);
+    const byRelevance = (a, b) => {
+      const aStarts = a.value.startsWith(trimmed) ? 0 : 1;
+      const bStarts = b.value.startsWith(trimmed) ? 0 : 1;
+      if (aStarts !== bStarts) return aStarts - bStarts;
+      return a.value.localeCompare(b.value);
+    };
+    const groupMatches = groups.filter((item) => item.includes(trimmed)).map((item) => ({ type: "Product group", value: item }));
+    const brandMatches = brands.filter((item) => item.includes(trimmed)).map((item) => ({ type: "Brand", value: item }));
+    return [...groupMatches, ...brandMatches].sort(byRelevance).slice(0, MAX_SUGGESTIONS);
   }, [query, groups, brands]);
 
   const results = useMemo(() => allCatalogue.filter((item) => {
