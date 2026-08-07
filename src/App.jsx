@@ -6,6 +6,7 @@ const baseSuppliers = {
   QUA00: "Qualvecom",
   SOM00: "Somora",
   SER00: "Serfac",
+  STR00: "Stronglines",
 };
 
 const commonGroups = ["BRAKE DISC", "BRAKE PADS", "WHEEL BEARING/HUB", "AXLE BUSH", "WINDOW REGULATOR", "WIPER MOTOR", "EUROPEAN OIL FILTER", "EUROPEAN AIR FILTER"];
